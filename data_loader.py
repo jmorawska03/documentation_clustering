@@ -17,3 +17,5 @@ def read_data(file):
             combined_text = f"{subject} {obligation}."
         records.append(combined_text)
 
+    return records
+
