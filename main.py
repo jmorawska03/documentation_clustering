@@ -5,4 +5,4 @@ from selection_parser import get_embedding
 parser = argument_parser()
 data = read_data(parser.file)
 embedding = get_embedding(parser.model, data)
-print(embedding)
+print(embedding.shape)
