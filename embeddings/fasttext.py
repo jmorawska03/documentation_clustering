@@ -1,11 +1,9 @@
 import spacy
 import numpy as np
-
-print("Ładowanie dużego modelu spaCy (wektory statyczne)...")
-nlp = spacy.load("pl_core_news_lg")
+from sklearn.preprocessing import normalize
 
 
-def preprocess_text(text):
+def preprocess_text(text, nlp):
     doc = nlp(text)
     processed_tokens = []
 
@@ -17,11 +15,11 @@ def preprocess_text(text):
 
 
 def fasttext_model(data):
-
+    nlp = spacy.load("pl_core_news_lg")
     document_embeddings = []
 
     for text in data:
-        clean_text = preprocess_text(text)
+        clean_text = preprocess_text(text, nlp)
 
         if not clean_text.strip():
             clean_text = "pusty"
@@ -30,4 +28,5 @@ def fasttext_model(data):
         vector = clean_doc.vector
         document_embeddings.append(vector)
 
-    return np.array(document_embeddings)
+    embeddings = np.array(document_embeddings)
+    return normalize(embeddings, norm="l2", axis=1)

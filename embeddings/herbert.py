@@ -1,5 +1,7 @@
 from transformers import AutoModel, AutoTokenizer
 import torch
+import torch.nn.functional as F
+
 
 def mean_pooling(model_output, attention_mask):
     # Three dimensions [sentence_number, token_max_number, vector_length(feature_representation)]
@@ -13,8 +15,8 @@ def herbert_model(data):
     tokenizer = AutoTokenizer.from_pretrained("allegro/herbert-klej-cased-tokenizer-v1")
     model = AutoModel.from_pretrained("allegro/herbert-klej-cased-v1")
     encoded_input = tokenizer(data, padding=True, truncation=True, return_tensors="pt")
-
     with torch.no_grad():
         output = model(**encoded_input)
 
-    return mean_pooling(output, encoded_input["attention_mask"])
+    embeddings = mean_pooling(output, encoded_input["attention_mask"])
+    return F.normalize(embeddings, p=2, dim=1)
