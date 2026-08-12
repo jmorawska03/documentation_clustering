@@ -6,9 +6,9 @@ def argument_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog = """
         Examples:
-        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model herbert -reduction pca -n_components 30
-        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model sbert -reduction umap -n_components 50 -neighbors 15 -min_dist 0.1
-        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model fasttext -reduction tsne -n_components 2 -perplexity 40
+        /python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model herbert -reduction pca -n_components 30
+        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model sbert -reduction umap -n_components 5 -neighbors 15 -min_dist 0.1 -clustering hdbscan -min_cluster_size 5 
+        /python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model fasttext -reduction tsne -n_components 2 -perplexity 40
         """
     )
 
@@ -60,6 +60,26 @@ def argument_parser():
         metavar="PERPLEXITY",
         help="Number of nearest neighbors considered by t-SNE"
     )
+    parser.add_argument(
+        "-clustering",
+        required=True,
+        type=str,
+        choices=["kmeans", "hierarchical", "hdbscan"],
+        metavar="CLUSTERING_METHOD",
+        help="Clustering method: kmeans, hierarchical or hdbscan"
+    )
+    parser.add_argument(
+        "-n_clusters",
+        type=int,
+        metavar="NUM_CLUSTERS",
+        help="Number of clusters (required for kmeans and hierarchical)"
+    )
+    parser.add_argument(
+        "-min_cluster_size",
+        type=int,
+        metavar="MIN_CLUSTER_SIZE",
+        help="Minimum cluster size (required for hdbscan)"
+    )
 
     args = parser.parse_args()
 
@@ -78,6 +98,13 @@ def argument_parser():
             parser.error("N_components must be 2 or 3.")
         if args.perplexity is not None and args.perplexity < 0:
             parser.error("t-SNE requires -perplexity.")
+
+    if args.clustering in ["kmeans", "hierarchical"]:
+        if args.n_clusters is None or args.n_clusters < 2:
+            parser.error(f"Algorithm {args.clustering} requires -n_clusters (minimum 2).")
+    elif args.clustering == "hdbscan":
+        if args.min_cluster_size is None or args.min_cluster_size < 2:
+            parser.error("Algorithm hdbscan requires -min_cluster_size (minimum 2).")
 
     return args
 
