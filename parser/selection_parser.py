@@ -2,6 +2,7 @@ from dimension_reduction import pca_reduction, umap_reduction, tsne_reduction
 from embeddings.sbert import sbert_model
 from embeddings.herbert import herbert_model
 from embeddings.fasttext import fasttext_model
+from clustering import kmeans_clustering, hierarchical_clustering, hdbscan_clustering
 
 def get_embedding(model, data):
     if model == "herbert":
@@ -22,3 +23,14 @@ def get_dimension_reduction(method, data, n_components, neighbours, min_dist, pe
         return tsne_reduction(data, n_components, perplexity)
     else:
         raise ValueError(f"Unknown method: {method}")
+
+
+def get_clustering(method, reduced_data, n_clusters, min_cluster_size):
+    if method == "kmeans":
+        return kmeans_clustering(reduced_data, n_clusters)
+    elif method == "hierarchical":
+        return hierarchical_clustering(reduced_data, n_clusters)
+    elif method == "hdbscan":
+        return hdbscan_clustering(reduced_data, min_cluster_size)
+    else:
+        raise ValueError(f"Unknown clustering method: {method}")
