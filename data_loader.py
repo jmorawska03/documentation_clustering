@@ -5,6 +5,7 @@ def read_data(file):
         data = json.load(f)
 
     records = []
+    labels = []
 
     for item in data["obligations"]:
         subject = item.get("subject")
@@ -16,6 +17,7 @@ def read_data(file):
         else:
             combined_text = f"{subject} {obligation}."
         records.append(combined_text)
+        labels.append(item.get("type"))
 
-    return records
+    return records, labels
 
