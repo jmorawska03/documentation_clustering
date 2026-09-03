@@ -22,7 +22,7 @@ def get_dimension_reduction(method, data, n_components, neighbours, min_dist, pe
     elif method == "tsne":
         return tsne_reduction(data, n_components, perplexity)
     else:
-        raise ValueError(f"Unknown method: {method}")
+        raise ValueError(f"Unknown reduction method: {method}")
 
 
 def get_clustering(method, reduced_data, n_clusters, min_cluster_size):

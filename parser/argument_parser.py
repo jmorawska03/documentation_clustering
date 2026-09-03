@@ -7,9 +7,9 @@ def argument_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
         Examples:
-        /python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model herbert -reduction pca -n_components 30 -clustering kmeans -n_clusters 5
+        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model herbert -reduction pca -n_components 30 -clustering kmeans -n_clusters 5
         python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model sbert -reduction umap -n_components 5 -neighbors 15 -min_dist 0.1 -clustering hdbscan -min_cluster_size 5 
-        /python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model fasttext -reduction tsne -n_components 2 -perplexity 40 -clustering hierarchical -n_clusters 4
+        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model fasttext -reduction tsne -n_components 2 -perplexity 40 -clustering hierarchical -n_clusters 4
         """
     )
 
@@ -83,29 +83,24 @@ def argument_parser():
     )
 
     args = parser.parse_args()
-
-    if args.reduction == "pca":
-        if args.n_components < 1:
-            parser.error("N_components must be greater than 0.")
+    if args.reduction in ("pca", "umap") and args.n_components < 1:
+        parser.error("N_components must be greater than 0.")
     elif args.reduction == "umap":
-        if args.n_components < 1:
-            parser.error("N_components must be greater than 0.")
         if args.neighbors is None or args.neighbors < 1:
-            parser.error("UMAP requires -neighbors.")
+            parser.error("UMAP method requires -neighbors.")
         if args.min_dist is None or args.min_dist < 0:
-            parser.error("UMAP requires -min_dist.")
+            parser.error("UMAP method requires -min_dist.")
     elif args.reduction == "tsne":
         if args.n_components not in (2, 3):
-            parser.error("N_components must be 2 or 3.")
+            parser.error("N_components must be 2 or 3 for t-SNE.")
         if args.perplexity is not None and args.perplexity < 0:
-            parser.error("t-SNE requires -perplexity.")
+            parser.error("t-SNE method requires -perplexity.")
 
     if args.clustering in ["kmeans", "hierarchical"]:
         if args.n_clusters is None or args.n_clusters < 2:
             parser.error(f"Algorithm {args.clustering} requires -n_clusters (minimum 2).")
         if args.min_cluster_size is not None:
-            parser.error(
-                f"ERROR: Algorithm {args.clustering} does not use the parameter -min_cluster_size.")
+            parser.error(f"ERROR: Algorithm {args.clustering} does not use the parameter -min_cluster_size.")
     elif args.clustering == "hdbscan":
         if args.min_cluster_size is None or args.min_cluster_size < 2:
             parser.error("Algorithm hdbscan requires -min_cluster_size (minimum 2).")
