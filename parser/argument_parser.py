@@ -1,15 +1,14 @@
 import argparse
 
-
 def argument_parser():
     parser = argparse.ArgumentParser(
-        description="Document clustering",
+        description = "Document clustering",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
+        epilog = """
         Examples:
         python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model herbert -reduction pca -n_components 30 -clustering kmeans -n_clusters 5
-        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model sbert -reduction umap -n_components 5 -neighbors 15 -min_dist 0.1 -clustering hdbscan -min_cluster_size 5 
-        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model fasttext -reduction tsne -n_components 2 -perplexity 40 -clustering hierarchical -n_clusters 4
+        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model sbert -reduction umap -n_components 50 -neighbors 15 -min_dist 0.1 -dim_metric euclidean -clustering hdbscan -min_cluster_size 5 
+        python main.py -file data/sygnalisci_obowiazki_zakazy.txt -model fasttext -reduction tsne -n_components 2 -perplexity 40 -dim_metric cosine -clustering hierarchical -n_clusters 4
         """
     )
 
@@ -56,6 +55,13 @@ def argument_parser():
         help="Minimum distance between points in UMAP"
     )
     parser.add_argument(
+        "-dim_metric",
+        type=str,
+        choices=["euclidean", "cosine"],
+        metavar="DIMENSION_METRIC",
+        help="Dimension metric: euclidean or cosine"
+    )
+    parser.add_argument(
         "-perplexity",
         type=float,
         metavar="PERPLEXITY",
@@ -83,18 +89,22 @@ def argument_parser():
     )
 
     args = parser.parse_args()
+
+    if args.reduction in ("umap", "tsne"):
+        if args.dim_metric not in ("euclidean", "cosine"):
+            parser.error(f"{args.reduction.upper()} requires -dim_metric (euclidean or cosine).")
     if args.reduction in ("pca", "umap") and args.n_components < 1:
         parser.error("N_components must be greater than 0.")
-    elif args.reduction == "umap":
+    elif args.reduction == "tsne" and args.n_components not in (2, 3):
+        parser.error("t-SNE n_components must be 2 or 3.")
+    if args.reduction == "umap":
         if args.neighbors is None or args.neighbors < 1:
-            parser.error("UMAP method requires -neighbors.")
+            parser.error("UMAP requires -neighbors.")
         if args.min_dist is None or args.min_dist < 0:
-            parser.error("UMAP method requires -min_dist.")
-    elif args.reduction == "tsne":
-        if args.n_components not in (2, 3):
-            parser.error("N_components must be 2 or 3 for t-SNE.")
-        if args.perplexity is not None and args.perplexity < 0:
-            parser.error("t-SNE method requires -perplexity.")
+            parser.error("UMAP requires -min_dist.")
+    if args.reduction == "tsne" and (args.perplexity is None or args.perplexity < 0):
+        parser.error("t-SNE requires -perplexity.")
+
 
     if args.clustering in ["kmeans", "hierarchical"]:
         if args.n_clusters is None or args.n_clusters < 2:
