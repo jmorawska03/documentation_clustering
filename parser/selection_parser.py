@@ -14,23 +14,23 @@ def get_embedding(model, data):
     else:
         raise ValueError(f"Unknown model: {model}")
 
-def get_dimension_reduction(method, data, n_components, neighbours, min_dist, perplexity):
+def get_dimension_reduction(method, data, n_components, neighbours, min_dist, perplexity, metric):
     if method == "pca":
         return pca_reduction(data, n_components)
     elif method == "umap":
-        return umap_reduction(data, n_components, neighbours, min_dist)
+        return umap_reduction(data, n_components, neighbours, min_dist, metric)
     elif method == "tsne":
-        return tsne_reduction(data, n_components, perplexity)
+        return tsne_reduction(data, n_components, perplexity, metric)
     else:
         raise ValueError(f"Unknown reduction method: {method}")
 
 
-def get_clustering(method, reduced_data, n_clusters, min_cluster_size):
+def get_clustering(method, reduced_data, n_clusters, min_cluster_size, metric="euclidean", linkage="ward"):
     if method == "kmeans":
         return kmeans_clustering(reduced_data, n_clusters)
     elif method == "hierarchical":
-        return hierarchical_clustering(reduced_data, n_clusters)
+        return hierarchical_clustering(reduced_data, n_clusters, metric=metric, linkage=linkage)
     elif method == "hdbscan":
-        return hdbscan_clustering(reduced_data, min_cluster_size)
+        return hdbscan_clustering(reduced_data, min_cluster_size, metric=metric)
     else:
         raise ValueError(f"Unknown clustering method: {method}")
