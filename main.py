@@ -11,9 +11,9 @@ def main():
     if parser.reduction == "tsne":
         # Później można w GUI dać jeżeli ograniczenie parser.n_clusters aby był równy liczbie prawdziwych etykiet, gdy są dostępne
         labels, clustering_model = get_clustering(parser.clustering, embeddings, parser.n_clusters, parser.min_cluster_size)
-        reduction, reduction_info = get_dimension_reduction(parser.reduction, embeddings, parser.n_components, parser.neighbors, parser.min_dist, parser.perplexity)
+        reduction, reduction_info = get_dimension_reduction(parser.reduction, embeddings, parser.n_components, parser.neighbors, parser.min_dist, parser.perplexity, parser.metric)
     else:
-        reduction, reduction_info = get_dimension_reduction(parser.reduction, embeddings, parser.n_components, parser.neighbors, parser.min_dist, parser.perplexity)
+        reduction, reduction_info = get_dimension_reduction(parser.reduction, embeddings, parser.n_components, parser.neighbors, parser.min_dist, parser.perplexity, parser.metric)
         labels, clustering_model = get_clustering(parser.clustering, reduction, parser.n_clusters, parser.min_cluster_size)
     base_metrics(embeddings if parser.reduction == "tsne" else reduction, labels)
     if data_labels:

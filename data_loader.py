@@ -1,8 +1,12 @@
 import json
 
+
 def read_data(file):
-    with open(file) as f:
-        data = json.load(f)
+    if isinstance(file, str):
+        with open(file, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    else:
+        data = json.load(file)
 
     records = []
     labels = []
@@ -20,4 +24,3 @@ def read_data(file):
         labels.append(item.get("type"))
 
     return records, labels
-
