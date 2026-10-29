@@ -23,4 +23,7 @@ def read_data(file):
         records.append(combined_text)
         labels.append(item.get("type"))
 
+    if any(label is None for label in labels):
+        labels = None
+
     return records, labels

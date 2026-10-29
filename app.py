@@ -17,6 +17,8 @@ if 'data' not in st.session_state:
     st.session_state['data'] = None
 if 'data_labels' not in st.session_state:
     st.session_state['data_labels'] = None
+if 'labels' not in st.session_state:
+    st.session_state['labels'] = None
 
 st.sidebar.header("Krok 1: Wprowadzanie danych")
 uploaded_file = st.sidebar.file_uploader("Wgraj plik z danymi (.json, .txt)", type=["json", "txt"])
@@ -56,7 +58,8 @@ if 'embeddings' not in st.session_state:
 if run_vectorization:
     with st.spinner(f'Trwa wektoryzacja za pomocą modelu {model_name} (może potrwać przy pierwszym uruchomieniu)...'):
         data_to_embed = st.session_state['data']
-        embeddings = load_embedding(model_name, data_to_embed, lambda x: get_embedding(model_name, x))
+        file_name = uploaded_file.name
+        embeddings = load_embedding(file_name, model_name, data_to_embed, lambda x: get_embedding(model_name, x))
         st.session_state['embeddings'] = embeddings
         st.session_state['model_name'] = model_name
 
@@ -165,16 +168,32 @@ if run_clustering:
         data_for_clustering = embeddings if reduction_method == "tsne" else reduction
 
         labels, clustering_model = get_clustering(clustering_method, data_for_clustering, n_clusters, min_cluster_size, metric=clustering_metric, linkage=linkage)
+        st.session_state['labels'] = labels
 
-        st.subheader("Krok 4: Wyniki i Ewaluacja")
+        st.subheader("Krok 5: Wyniki i Ewaluacja")
         st.success("Grupowanie zakończone! Poniżej znajdują się twarde metryki jakości.")
 
-        s_score, db_score = base_metrics(data_for_clustering, labels)
 
-        col1, col2 = st.columns(2)
-        col1.metric("Silhouette Score (Współczynnik sylwetki)", f"{s_score:.4f}",
-                    help="Bliżej 1 = lepiej, poniżej 0 = nakładające się klastry")
-        col2.metric("Davies Bouldin Score", f"{db_score:.4f}", help="Bliżej 0 = lepiej zdefiniowane grupy")
+        if clustering_method == "hdbscan":
+            unique_labels = set(labels) - {-1}
+        else:
+            unique_labels = set(labels)
+
+        n_actual_clusters = len(unique_labels)
+        metrics_available = 2 <= n_actual_clusters < len(labels)
+
+        if metrics_available:
+            s_score, db_score = base_metrics(data_for_clustering, labels)
+            col1, col2 = st.columns(2)
+            col1.metric("Silhouette Score (Współczynnik sylwetki)", f"{s_score:.4f}",
+                        help="Bliżej 1 = lepiej, poniżej 0 = nakładające się klastry")
+            col2.metric("Davies Bouldin Score", f"{db_score:.4f}", help="Bliżej 0 = lepiej zdefiniowane grupy")
+        else:
+            st.warning(
+                "Ocena jakości grupowania jest niedostępna. "
+                "Liczba wyznaczonych klastrów nie pozwala na obliczenie metryk."
+            )
+        st.session_state['metrics_available'] = metrics_available
 
         if data_labels:
             st.markdown("##### Ewaluacja względem prawdziwych etykiet (Ground Truth)")
@@ -185,48 +204,50 @@ if run_clustering:
             col4.metric("NMI Score", f"{nmi_score:.4f}", help="Bliżej 1 = maksimum wspólnej informacji")
 
 
-st.markdown("---")
-st.subheader("Wizualizacja Przestrzenna")
+if st.session_state['labels'] is not None and st.session_state.get('metrics_available', False):
+    st.markdown("---")
+    st.subheader("Wizualizacja Przestrzenna")
 
-df_viz = pd.DataFrame({
-    "Wymiar 1": reduction[:, 0],
-    "Wymiar 2": reduction[:, 1],
-    "Grupa (Klaster)": [f"Klaster {label}" if label != -1 else "Szum (-1)" for label in labels],
-    "Fragment dokumentu": [text[:100] + "..." if len(text) > 100 else text for text in st.session_state['data']]
-})
+    df_viz = pd.DataFrame({
+        "Wymiar 1": reduction[:, 0],
+        "Wymiar 2": reduction[:, 1],
+        "Grupa (Klaster)": [f"Klaster {label}" if label != -1 else "Szum (-1)" for label in labels],
+        "Fragment dokumentu": [text[:100] + "..." if len(text) > 100 else text for text in st.session_state['data']]
+    })
 
-if data_labels:
-    df_viz["Prawdziwa Etykieta"] = data_labels
+    if data_labels:
+        df_viz["Prawdziwa Etykieta"] = data_labels
 
-col_plot1, col_plot2 = st.columns([2, 1])
+    col_plot1, col_plot2 = st.columns([2, 1])
 
-with col_plot1:
-    st.markdown("**Interaktywna mapa semantyczna (2D)**")
-    hover_fields = ["Fragment dokumentu", "Prawdziwa Etykieta"] if data_labels else ["Fragment dokumentu"]
+    with col_plot1:
+        st.markdown("**Interaktywna mapa semantyczna (2D)**")
+        st.caption("Wykres przedstawia dwie pierwsze składowe przestrzeni zredukowanej. Pozostałe wymiary nie są widoczne.")
+        hover_fields = ["Fragment dokumentu", "Prawdziwa Etykieta"] if data_labels else ["Fragment dokumentu"]
 
-    fig_scatter = px.scatter(
-        df_viz,
-        x="Wymiar 1",
-        y="Wymiar 2",
-        color="Grupa (Klaster)",
-        hover_data=hover_fields,
-        title="Rozkład dokumentów w zredukowanej przestrzeni",
-        template="plotly_dark"
-    )
-    fig_scatter.update_traces(marker=dict(size=9, opacity=0.75))
-    st.plotly_chart(fig_scatter, use_container_width=True, key="scatter_plot_main")
+        fig_scatter = px.scatter(
+            df_viz,
+            x="Wymiar 1",
+            y="Wymiar 2",
+            color="Grupa (Klaster)",
+            hover_data=hover_fields,
+            title="Rozkład dokumentów w zredukowanej przestrzeni",
+            template="plotly_dark"
+        )
+        fig_scatter.update_traces(marker=dict(size=9, opacity=0.75))
+        st.plotly_chart(fig_scatter, use_container_width=True, key="scatter_plot_main")
 
-with col_plot2:
-    st.markdown("**Rozkład liczebności klastrów**")
-    cluster_counts = df_viz["Grupa (Klaster)"].value_counts().reset_index()
-    cluster_counts.columns = ["Grupa (Klaster)", "Liczba dokumentów"]
+    with col_plot2:
+        st.markdown("**Rozkład liczebności klastrów**")
+        cluster_counts = df_viz["Grupa (Klaster)"].value_counts().reset_index()
+        cluster_counts.columns = ["Grupa (Klaster)", "Liczba dokumentów"]
 
-    fig_bar = px.bar(
-        cluster_counts,
-        x="Grupa (Klaster)",
-        y="Liczba dokumentów",
-        color="Grupa (Klaster)",
-        title="Wielkość wygenerowanych grup",
-        template="plotly_dark"
-    )
-    st.plotly_chart(fig_bar, use_container_width=True, key="bar_plot_main")
+        fig_bar = px.bar(
+            cluster_counts,
+            x="Grupa (Klaster)",
+            y="Liczba dokumentów",
+            color="Grupa (Klaster)",
+            title="Wielkość wygenerowanych grup",
+            template="plotly_dark"
+        )
+        st.plotly_chart(fig_bar, use_container_width=True, key="bar_plot_main")
