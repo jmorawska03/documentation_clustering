@@ -1,26 +1,35 @@
 import json
+import pandas as pd
+from io import StringIO
+import os
 
 
 def read_data(file):
-    if isinstance(file, str):
-        with open(file, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-    else:
+    file_name = file.name
+    extension = os.path.splitext(file_name)[1]
+
+    if extension == ".json":
         data = json.load(file)
 
-    records = []
-    labels = []
+        if isinstance(data, dict):
+            list_values = [v for v in data.values() if isinstance(v, list)]
+            if all(isinstance(item, dict) for item in list_values[0]):
+                data = list_values[0]
+            else:
+                data = [data]
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise ValueError("JSON wymaga poprawnej struktury pól.")
+        df = pd.json_normalize(data)
 
-    for item in data["obligations"]:
-        subject = item.get("subject")
-        obligation = item.get("obligation")
-        deadline = item.get("deadline")
+    elif extension == ".txt":
+        content = file.getvalue().decode("utf-8-sig")
+        df = pd.read_csv(StringIO(content), sep=";", header=None, dtype=str)
+        df.columns = [f"Kolumna {i + 1}" for i in range(len(df.columns))]
 
-        if deadline:
-            combined_text = f"{subject} {obligation} {deadline}."
-        else:
-            combined_text = f"{subject} {obligation}."
-        records.append(combined_text)
-        labels.append(item.get("type"))
+    else:
+        raise ValueError("Obsługiwane formaty: JSON i TXT.")
 
-    return records, labels
+    if df.empty:
+        raise ValueError("Plik nie zawiera rekordów.")
+
+    return df

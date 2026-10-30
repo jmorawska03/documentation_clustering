@@ -7,3 +7,4 @@ scikit-learn~=1.7.2
 hdbscan~=0.8.44
 umap-learn~=0.5.12
 plotly
+sacremoses
