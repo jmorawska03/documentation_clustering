@@ -1,11 +1,12 @@
 import streamlit as st
 import pandas as pd
-from parser.argument_parser import argument_parser
 from data_loader import read_data
 from parser.selection_parser import get_embedding, get_dimension_reduction, get_clustering
 from embeddings.embedding_loader import load_embedding
 from metrics import base_metrics, true_labels_metrics
 import plotly.express as px
+import hashlib
+import json
 
 # streamlit run app.py
 
@@ -13,47 +14,74 @@ st.set_page_config(page_title="Grupowanie Dokumentów", layout="wide")
 st.title("Silnik Analizy i Grupowania Tekstu")
 st.markdown("Narzędzie wspomagające testowanie metod grupowania danych tekstowych krok po kroku.")
 
-if 'data' not in st.session_state:
-    st.session_state['data'] = None
-if 'data_labels' not in st.session_state:
-    st.session_state['data_labels'] = None
-if 'labels' not in st.session_state:
-    st.session_state['labels'] = None
-
 st.sidebar.header("Krok 1: Wprowadzanie danych")
 uploaded_file = st.sidebar.file_uploader("Wgraj plik z danymi (.json, .txt)", type=["json", "txt"])
 st.sidebar.markdown("---")
 
-
 if uploaded_file is not None:
-    data, data_labels = read_data(uploaded_file)
-
-    st.session_state['data'] = data
-    st.session_state['data_labels'] = data_labels
+    df = read_data(uploaded_file)
 
     st.subheader("Krok 1: Eksploracja zbioru danych")
-    st.write(f"Zidentyfikowano i wyodrębniono **{len(data)}** dokumentów/zdań do analizy.")
+    available_fields = df.columns.tolist()
+    text_fields = st.multiselect("Wybierz pola wykorzystywane do grupowania", options=available_fields)
+    true_label_options = (["Brak etykiet"]
+                          + [field for field in available_fields if field not in text_fields])
+    label_field = st.selectbox("Wybierz pole z etykietami referencyjnymi (opcjonalnie)", options=true_label_options)
 
+    if not text_fields:
+        st.warning("Wybierz przynajmniej jedno pole.")
+        st.stop()
+
+    data = df[text_fields].fillna("").astype(str).agg(" ".join, axis=1).tolist()
+    data_labels = df[label_field].astype(str).tolist() if label_field != "Brak etykiet" else None
+
+    # Czy zmieniła się konfiguracja danych (nazwa, pola, etykiety referencyjne i sama zawartość)
+    config = {
+        "file": uploaded_file.name,
+        "text_fields": text_fields,
+        "label_field": label_field,
+        "data": data
+    }
+    config_hash = hashlib.sha256(json.dumps(config, sort_keys=True).encode("utf-8")).hexdigest()
+    previous_hash = st.session_state.get("config_hash")
+
+    if previous_hash != config_hash:
+        st.session_state["config_hash"] = config_hash
+        # Usunięcie wyników poprzedniej analizy
+        for key in ("embeddings", "model_name", "reduction", "reduction_method", "clustering_method", "labels", "metrics_available"):
+            st.session_state.pop(key, None)
+        # Przejście dalej przy pierwszej konfiguracji, każdą kolejną trzeba zatwierdzić
+        st.session_state["config_confirmed"] = previous_hash is None
+
+    st.session_state["data"] = data
+    st.session_state["data_labels"] = data_labels
+
+    st.write(f"Zidentyfikowano i wyodrębniono **{len(data)}** dokumentów do analizy.")
     df_preview = pd.DataFrame({"Tekst wyodrębniony (Dokument)": data})
-    if data_labels:
-        df_preview["Prawdziwa Etykieta (Ground Truth)"] = data_labels
-
+    if data_labels is not None:
+        df_preview["Etykieta referencyjna"] = data_labels
     st.dataframe(df_preview.head(5), use_container_width=True)
     st.success("Dane załadowane poprawnie! Zbiór jest gotowy do wektoryzacji.")
-
     st.markdown("---")
+
 else:
     st.info("Czekam na wgranie pliku wejściowego...")
     st.stop()
 
+# Zatwierdzenie zmian w przypadku zmiany konfiguracji danych
+if not st.session_state.get("config_confirmed"):
+    st.info("Konfiguracja danych uległa zmianie. Poprzednie wyniki zostały wyczyszczone.")
+    if st.button("Zatwierdź dane i przejdź do kroku 2"):
+        st.session_state["config_confirmed"] = True
+        st.rerun()
+    else:
+        st.stop()
+
+
 
 st.sidebar.header("Krok 2: Wektoryzacja tekstu")
 model_name = st.sidebar.selectbox("Wybierz model językowy", ["sbert", "herbert", "fasttext"])
-
 run_vectorization = st.sidebar.button("Wektoryzuj dane")
-
-if 'embeddings' not in st.session_state:
-    st.session_state['embeddings'] = None
 
 if run_vectorization:
     with st.spinner(f'Trwa wektoryzacja za pomocą modelu {model_name} (może potrwać przy pierwszym uruchomieniu)...'):
@@ -63,28 +91,25 @@ if run_vectorization:
         st.session_state['embeddings'] = embeddings
         st.session_state['model_name'] = model_name
 
-
-if st.session_state['embeddings'] is not None:
+if st.session_state.get('embeddings') is not None:
     st.subheader("Krok 2: Macierz Osadzeń (Embeddings)")
     current_embeddings = st.session_state['embeddings']
-
     st.write(f"Aktywny model: **{st.session_state['model_name']}**")
-    st.success(
-        f"Pomyślnie wygenerowano macierz o wymiarach: {current_embeddings.shape[0]} (dokumenty) x {current_embeddings.shape[1]} (wielowymiarowe cechy).")
+    st.success(f"Pomyślnie wygenerowano macierz o wymiarach: {current_embeddings.shape[0]} (dokumenty) x {current_embeddings.shape[1]} (wielowymiarowe cechy).")
     st.markdown("---")
 else:
     st.info("Wybierz model w panelu bocznym i uruchom wektoryzację, aby przejść dalej.")
     st.stop()
 
+
+
 st.sidebar.header("Krok 3: Redukcja wymiarowości")
 reduction_method = st.sidebar.selectbox("Wybierz metodę redukcji", ["umap", "pca", "tsne"])
 
 if reduction_method == "tsne":
-    n_components = st.sidebar.slider("Liczba wymiarów (n_components)", min_value=2, max_value=3, value=2,
-                                     key="tsne_comp")
+    n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=3, value=2, key="tsne_comp")
 else:
-    n_components = st.sidebar.slider("Liczba wymiarów (n_components)", min_value=2, max_value=50, value=5,
-                                     key="other_comp")
+    n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=50, value=5, key="other_comp")
 
 neighbors = 15
 min_dist = 0.1
@@ -92,45 +117,45 @@ perplexity = 30.0
 metric = "cosine"
 
 if reduction_method == "umap":
-    neighbors = st.sidebar.number_input("Liczba sąsiadów (n_neighbors)", min_value=2, max_value=100, value=15)
-    min_dist = st.sidebar.slider("Min. dystans (min_dist)", min_value=0.0, max_value=1.0, value=0.1, step=0.05)
-    metric = st.sidebar.selectbox("Metryka odległości", ["cosine", "euclidean", "manhattan"], key="umap_metric")
+    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=100, value=15)
+    min_dist = st.sidebar.slider("Min. dystans (-min_dist)", min_value=0.0, max_value=1.0, value=0.1, step=0.05)
+    metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="umap_metric")
 elif reduction_method == "tsne":
     perplexity = st.sidebar.number_input("Perplexity", min_value=5.0, max_value=50.0, value=30.0, step=1.0)
-    metric = st.sidebar.selectbox("Metryka odległości", ["cosine", "euclidean", "manhattan"], key="tsne_metric")
+    metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="tsne_metric")
 
 run_reduction = st.sidebar.button("Redukuj wymiary")
 
-if 'reduction' not in st.session_state:
-    st.session_state['reduction'] = None
-if 'reduction_method' not in st.session_state:
-    st.session_state['reduction_method'] = None
+# Aktualna konfiguracja redukcji
+current_reduction_config = (reduction_method, n_components, neighbors, min_dist, perplexity, metric)
+# Czy zmieniła się konfiguracja od ostatnio wykonanej redukcji
+config_reduction_changed = st.session_state.get("reduction") is not None and st.session_state.get("reduction_config") != current_reduction_config
+# Usunięcie wyników poprzedniej analizy
+if config_reduction_changed and not run_reduction:
+    for key in ("reduction", "reduction_method", "reduction_config", "clustering_method", "clustering_config", "labels", "metrics_available"):
+        st.session_state.pop(key, None)
+    st.info("Zmieniono parametry redukcji wymiarowości. Uruchom ponownie, aby przejść do kolejnych etapów.")
+    st.stop()
 
 if run_reduction:
-    with st.spinner(f'Trwa redukcja wymiarów metodą {reduction_method}...'):
-        embeddings = st.session_state['embeddings']
-        reduction, reduction_info = get_dimension_reduction(
-            reduction_method, embeddings, n_components, neighbors, min_dist, perplexity, metric
-        )
-        st.session_state['reduction'] = reduction
-        st.session_state['reduction_method'] = reduction_method
+    with st.spinner(f"Trwa redukcja wymiarów metodą {reduction_method}..."):
+        embeddings = st.session_state["embeddings"]
+        reduction, reduction_info = get_dimension_reduction(reduction_method, embeddings, n_components, neighbors, min_dist, perplexity, metric)
+        st.session_state["reduction"] = reduction
+        st.session_state["reduction_method"] = reduction_method
+        st.session_state["reduction_config"] = current_reduction_config
 
-if st.session_state['reduction'] is not None:
+if st.session_state.get('reduction') is not None:
     st.subheader("Krok 3: Zredukowana Przestrzeń")
     current_reduction = st.session_state['reduction']
-
     st.write(f"Zastosowana metoda: **{st.session_state['reduction_method']}**")
-    st.success(
-        f"Pomyślnie skompresowano macierz. Nowe wymiary: {current_reduction.shape[0]} (dokumenty) x {current_reduction.shape[1]} (cechy).")
-
-    if st.session_state['reduction_method'] == "tsne":
-        st.info(
-            "💡 Inżynierski detal: Ponieważ wybrano t-SNE, w kolejnym kroku klastrowanie odbędzie się na oryginalnych wektorach, aby nie zakłócić matematycznych odległości między dokumentami!")
-
+    st.success(f"Pomyślnie skompresowano macierz. Nowe wymiary: {current_reduction.shape[0]} (dokumenty) x {current_reduction.shape[1]} (cechy).")
     st.markdown("---")
 else:
     st.info("Skonfiguruj parametry w panelu bocznym i uruchom redukcję, aby przejść do klastrowania.")
     st.stop()
+
+
 
 st.sidebar.header("Krok 4: Klastrowanie danych")
 clustering_method = st.sidebar.selectbox("Wybierz algorytm klastrowania", ["hdbscan", "kmeans", "hierarchical"])
@@ -142,21 +167,29 @@ linkage = "ward"
 
 if clustering_method == "kmeans":
     n_clusters = st.sidebar.number_input("Liczba klastrów (-n_clusters)", min_value=2, value=5)
-
 elif clustering_method == "hierarchical":
     n_clusters = st.sidebar.number_input("Liczba klastrów (-n_clusters)", min_value=2, value=5)
-    clustering_metric = st.sidebar.selectbox("Miara odległości (metric)", ["euclidean", "cosine", "manhattan"])
-
+    clustering_metric = st.sidebar.selectbox("Miara odległości (-metric)", ["euclidean", "cosine", "manhattan"])
     if clustering_metric == "euclidean":
-        linkage = st.sidebar.selectbox("Metoda łączenia (linkage)", ["ward", "average", "complete", "single"])
+        linkage = st.sidebar.selectbox("Metoda łączenia (-linkage)", ["ward", "average", "complete", "single"])
     else:
-        linkage = st.sidebar.selectbox("Metoda łączenia (linkage)", ["average", "complete", "single"])
-
+        linkage = st.sidebar.selectbox("Metoda łączenia (-linkage)", ["average", "complete", "single"])
 elif clustering_method == "hdbscan":
     min_cluster_size = st.sidebar.number_input("Min. wielkość klastra (-min_cluster_size)", min_value=2, value=5)
-    clustering_metric = st.sidebar.selectbox("Miara odległości (metric)", ["euclidean", "manhattan"])
+    clustering_metric = st.sidebar.selectbox("Miara odległości (-metric)", ["euclidean", "manhattan"])
 
-run_clustering = st.sidebar.button("Uruchom Klastrowanie", type="primary")
+run_clustering = st.sidebar.button("Uruchom Klastrowanie")
+
+# Aktualna konfiguracja klasteryzacji
+current_clustering_config = (clustering_method, n_clusters, min_cluster_size, clustering_metric, linkage)
+# Czy zmieniła się konfiguracja od ostatnio wykonanej klasteryzacji
+config_clustering_changed = st.session_state.get("labels") is not None and st.session_state.get("clustering_config") != current_clustering_config
+# Usunięcie wyników poprzedniej analizy
+if config_clustering_changed and not run_clustering:
+    for key in ("clustering_method", "clustering_config", "labels", "metrics_available"):
+        st.session_state.pop(key, None)
+    st.info("Zmieniono parametry klasteryzacji. Uruchom ponownie, aby przejść do kolejnych etapów.")
+    st.stop()
 
 if run_clustering:
     with st.spinner(f'Trwa podział na grupy algorytmem {clustering_method}...'):
@@ -164,49 +197,47 @@ if run_clustering:
         reduction = st.session_state['reduction']
         reduction_method = st.session_state['reduction_method']
         data_labels = st.session_state['data_labels']
-
         data_for_clustering = embeddings if reduction_method == "tsne" else reduction
-
         labels, clustering_model = get_clustering(clustering_method, data_for_clustering, n_clusters, min_cluster_size, metric=clustering_metric, linkage=linkage)
         st.session_state['labels'] = labels
+        st.session_state["clustering_method"] = clustering_method
+        st.session_state["clustering_config"] = current_clustering_config
 
-        st.subheader("Krok 5: Wyniki i Ewaluacja")
+        st.subheader("Krok 4: Wyniki i Ewaluacja")
         st.success("Grupowanie zakończone! Poniżej znajdują się twarde metryki jakości.")
-
 
         if clustering_method == "hdbscan":
             unique_labels = set(labels) - {-1}
         else:
             unique_labels = set(labels)
 
-        n_actual_clusters = len(unique_labels)
-        metrics_available = 2 <= n_actual_clusters < len(labels)
+        metrics_available = 2 <= len(unique_labels) < len(labels)
 
         if metrics_available:
             s_score, db_score = base_metrics(data_for_clustering, labels)
             col1, col2 = st.columns(2)
-            col1.metric("Silhouette Score (Współczynnik sylwetki)", f"{s_score:.4f}",
-                        help="Bliżej 1 = lepiej, poniżej 0 = nakładające się klastry")
+            col1.metric("Silhouette Score (Współczynnik sylwetki)", f"{s_score:.4f}", help="Bliżej 1 = lepiej, poniżej 0 = nakładające się klastry")
             col2.metric("Davies Bouldin Score", f"{db_score:.4f}", help="Bliżej 0 = lepiej zdefiniowane grupy")
         else:
-            st.warning(
-                "Ocena jakości grupowania jest niedostępna. "
-                "Liczba wyznaczonych klastrów nie pozwala na obliczenie metryk."
-            )
+            st.warning("Ocena jakości grupowania jest niedostępna. Liczba wyznaczonych klastrów nie pozwala na obliczenie metryk.")
         st.session_state['metrics_available'] = metrics_available
 
-        if data_labels:
+        if data_labels is not None and metrics_available:
             st.markdown("##### Ewaluacja względem prawdziwych etykiet (Ground Truth)")
             ari_score, nmi_score = true_labels_metrics(data_labels, labels)
             col3, col4 = st.columns(2)
-            col3.metric("ARI Score (Adjusted Rand Index)", f"{ari_score:.4f}",
-                        help="Bliżej 1 = idealne pokrycie z etykietami eksperta")
+            col3.metric("ARI Score (Adjusted Rand Index)", f"{ari_score:.4f}", help="Bliżej 1 = idealne pokrycie z etykietami eksperta")
             col4.metric("NMI Score", f"{nmi_score:.4f}", help="Bliżej 1 = maksimum wspólnej informacji")
 
 
-if st.session_state['labels'] is not None and st.session_state.get('metrics_available', False):
+
+if st.session_state.get("clustering_config") == current_clustering_config and st.session_state.get("labels") is not None and st.session_state.get("metrics_available"):
     st.markdown("---")
     st.subheader("Wizualizacja Przestrzenna")
+
+    labels = st.session_state["labels"]
+    reduction = st.session_state["reduction"]
+    data_labels = st.session_state["data_labels"]
 
     df_viz = pd.DataFrame({
         "Wymiar 1": reduction[:, 0],
