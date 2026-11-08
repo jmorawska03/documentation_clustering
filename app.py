@@ -1,9 +1,9 @@
 import streamlit as st
 import pandas as pd
-from data_loader import read_data
+from pipeline.data_loader import read_data
 from parser.selection_parser import get_embedding, get_dimension_reduction, get_clustering
-from embeddings.embedding_loader import load_embedding
-from metrics import base_metrics, true_labels_metrics
+from pipeline.embeddings.embedding_loader import load_embedding
+from pipeline.metrics import base_metrics, true_labels_metrics
 import plotly.express as px
 import hashlib
 import json
