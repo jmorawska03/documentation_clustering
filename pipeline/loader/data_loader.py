@@ -13,7 +13,7 @@ def read_data(file):
 
         if isinstance(data, dict):
             list_values = [v for v in data.values() if isinstance(v, list)]
-            if all(isinstance(item, dict) for item in list_values[0]):
+            if list_values and all(isinstance(item, dict) for item in list_values[0]):
                 data = list_values[0]
             else:
                 data = [data]
@@ -23,6 +23,8 @@ def read_data(file):
 
     elif extension == ".txt":
         content = file.getvalue().decode("utf-8-sig")
+        if not content.strip():
+            raise ValueError("Plik nie zawiera rekordów.")
         df = pd.read_csv(StringIO(content), sep=";", header=None, dtype=str)
         df.columns = [f"Kolumna {i + 1}" for i in range(len(df.columns))]
 

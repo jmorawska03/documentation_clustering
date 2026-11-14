@@ -1,8 +1,8 @@
 import streamlit as st
 import pandas as pd
-from pipeline.data_loader import read_data
+from pipeline.loader.data_loader import read_data
 from parser.selection_parser import get_embedding, get_dimension_reduction, get_clustering
-from pipeline.embeddings.embedding_loader import load_embedding
+from pipeline.loader.embedding_loader import load_embedding
 from pipeline.metrics import base_metrics, true_labels_metrics
 import plotly.express as px
 import hashlib
@@ -19,7 +19,11 @@ uploaded_file = st.sidebar.file_uploader("Wgraj plik z danymi (.json, .txt)", ty
 st.sidebar.markdown("---")
 
 if uploaded_file is not None:
-    df = read_data(uploaded_file)
+    try:
+        df = read_data(uploaded_file)
+    except Exception as e:
+        st.error(f"Nie udało się wczytać pliku: {e}")
+        st.stop()
 
     st.subheader("Krok 1: Eksploracja zbioru danych")
     available_fields = df.columns.tolist()
@@ -105,11 +109,19 @@ else:
 
 st.sidebar.header("Krok 3: Redukcja wymiarowości")
 reduction_method = st.sidebar.selectbox("Wybierz metodę redukcji", ["umap", "pca", "tsne"])
+n_samples, n_features = current_embeddings.shape
 
-if reduction_method == "tsne":
-    n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=3, value=2, key="tsne_comp")
+if reduction_method == "pca":
+    max_components = min(n_samples, n_features)
+    default_components = 5
+elif reduction_method == "tsne":
+    max_components = 3
+    default_components = 2
 else:
-    n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=50, value=5, key="other_comp")
+    max_components = min(50, n_samples-2)
+    default_components = 5
+
+n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=max_components, value=default_components, key=f"{reduction_method}_comp")
 
 neighbors = 15
 min_dist = 0.1
@@ -166,16 +178,16 @@ clustering_metric = "euclidean"
 linkage = "ward"
 
 if clustering_method == "kmeans":
-    n_clusters = st.sidebar.number_input("Liczba klastrów (-n_clusters)", min_value=2, value=5)
+    n_clusters = st.sidebar.number_input("Liczba klastrów (-n_clusters)", min_value=2, max_value=n_samples-1, value=min(5, n_samples-1))
 elif clustering_method == "hierarchical":
-    n_clusters = st.sidebar.number_input("Liczba klastrów (-n_clusters)", min_value=2, value=5)
+    n_clusters = st.sidebar.number_input("Liczba klastrów (-n_clusters)", min_value=2, max_value=n_samples-1, value=min(5, n_samples-1))
     clustering_metric = st.sidebar.selectbox("Miara odległości (-metric)", ["euclidean", "cosine", "manhattan"])
     if clustering_metric == "euclidean":
         linkage = st.sidebar.selectbox("Metoda łączenia (-linkage)", ["ward", "average", "complete", "single"])
     else:
         linkage = st.sidebar.selectbox("Metoda łączenia (-linkage)", ["average", "complete", "single"])
 elif clustering_method == "hdbscan":
-    min_cluster_size = st.sidebar.number_input("Min. wielkość klastra (-min_cluster_size)", min_value=2, value=5)
+    min_cluster_size = st.sidebar.number_input("Min. wielkość klastra (-min_cluster_size)", min_value=2, value=min(5, n_samples))
     clustering_metric = st.sidebar.selectbox("Miara odległości (-metric)", ["euclidean", "manhattan"])
 
 run_clustering = st.sidebar.button("Uruchom Klastrowanie")
@@ -219,7 +231,7 @@ if run_clustering:
             col1.metric("Silhouette Score (Współczynnik sylwetki)", f"{s_score:.4f}", help="Bliżej 1 = lepiej, poniżej 0 = nakładające się klastry")
             col2.metric("Davies Bouldin Score", f"{db_score:.4f}", help="Bliżej 0 = lepiej zdefiniowane grupy")
         else:
-            st.warning("Ocena jakości grupowania jest niedostępna. Liczba wyznaczonych klastrów nie pozwala na obliczenie metryk.")
+            st.warning("Ocena jakości grupowania jest niedostępna. Wyznaczona wielkość klastrów nie pozwala na obliczenie metryk.")
         st.session_state['metrics_available'] = metrics_available
 
         if data_labels is not None and metrics_available:
