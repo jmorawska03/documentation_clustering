@@ -5,6 +5,7 @@ from pipeline.loader.data_loader import read_data
 from parser.selection_parser import get_embedding, get_dimension_reduction, get_clustering
 from pipeline.loader.embedding_loader import load_embedding
 from pipeline.metrics import base_metrics, true_labels_metrics
+from pipeline.reduction.dimension_reduction_utils import get_component_limits, get_max_perplexity, get_max_neighbors
 import plotly.express as px
 import hashlib
 import json
@@ -16,7 +17,6 @@ from pathlib import Path
 # streamlit run app.py
 
 MANUAL_KEYS = ("labels_manual", "metrics_manual")
-
 
 def cluster_display_name(label):
     """Nazwa grupy do wyświetlania na wykresach i w filtrach."""
@@ -199,17 +199,7 @@ else:
 st.sidebar.header("Krok 3: Redukcja wymiarowości")
 reduction_method = st.sidebar.selectbox("Wybierz metodę redukcji", ["umap", "pca", "tsne"])
 n_samples, n_features = current_embeddings.shape
-
-if reduction_method == "pca":
-    max_components = min(n_samples, n_features)
-    default_components = 5
-elif reduction_method == "tsne":
-    max_components = 3
-    default_components = 2
-else:
-    max_components = min(50, n_samples-2)
-    default_components = 5
-
+max_components, default_components = get_component_limits(reduction_method, n_samples, n_features)
 n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=max_components, value=default_components, key=f"{reduction_method}_comp")
 
 neighbors = 15
@@ -218,11 +208,12 @@ perplexity = 30.0
 metric = "cosine"
 
 if reduction_method == "umap":
-    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=100, value=15)
+    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=get_max_neighbors(reduction_method, n_samples), value=min(15, get_max_neighbors(n_samples)))
     min_dist = st.sidebar.slider("Min. dystans (-min_dist)", min_value=0.0, max_value=1.0, value=0.1, step=0.05)
     metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="umap_metric")
 elif reduction_method == "tsne":
-    perplexity = st.sidebar.number_input("Perplexity", min_value=5.0, max_value=50.0, value=30.0, step=1.0)
+    max_perplexity = min(50.0, n_samples - 1)
+    perplexity = st.sidebar.number_input("Perplexity", min_value=5.0, max_value=get_max_perplexity(reduction_method, n_samples), value=min(30.0, get_max_perplexity(n_samples)), step=1.0)
     metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="tsne_metric")
 
 run_reduction = st.sidebar.button("Redukuj wymiary")
