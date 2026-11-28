@@ -9,7 +9,7 @@ DATA = ["organ publiczny zgłaszanie informacji o naruszeniach prawa", "obywatel
 @pytest.mark.parametrize("model", MODELS)
 def test_embedding_dimensions(model):
     embeddings = get_embedding(model, DATA)
-    assert len(embeddings) == len(DATA)
+    assert embeddings.shape[0] == len(DATA)
     assert embeddings.shape[1] > 0
 
 
