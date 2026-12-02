@@ -208,7 +208,7 @@ perplexity = 30.0
 metric = "cosine"
 
 if reduction_method == "umap":
-    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=get_max_neighbors(reduction_method, n_samples), value=min(15, get_max_neighbors(n_samples)))
+    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=get_max_neighbors(reduction_method, n_samples), value=min(15, get_max_neighbors(reduction_method, n_samples)))
     min_dist = st.sidebar.slider("Min. dystans (-min_dist)", min_value=0.0, max_value=1.0, value=0.1, step=0.05)
     metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="umap_metric")
 elif reduction_method == "tsne":
