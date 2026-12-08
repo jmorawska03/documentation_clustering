@@ -4,9 +4,7 @@ import torch.nn.functional as F
 
 
 def mean_pooling(model_output, attention_mask):
-    # Three dimensions [sentence_number, token_max_number, vector_length(feature_representation)]
     token_embeddings = model_output[0]
-    # Two dimensions [sentence_number, token_max_number] matrix of 0 and 1 for each sentence
     mask_expanded = attention_mask.unsqueeze(-1).expand(token_embeddings.size()).float()
     return torch.sum(token_embeddings * mask_expanded, 1) / torch.clamp(mask_expanded.sum(1), min=1e-9)
 
