@@ -1,4 +1,4 @@
-from pipeline.dimension_reduction import pca_reduction, umap_reduction, tsne_reduction
+from pipeline.reduction.dimension_reduction import pca_reduction, umap_reduction, tsne_reduction
 from pipeline.embeddings.sbert import sbert_model
 from pipeline.embeddings.herbert import herbert_model
 from pipeline.embeddings.fasttext import fasttext_model

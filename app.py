@@ -5,6 +5,7 @@ from pipeline.loader.data_loader import read_data
 from parser.selection_parser import get_embedding, get_dimension_reduction, get_clustering
 from pipeline.loader.embedding_loader import load_embedding
 from pipeline.metrics import base_metrics, true_labels_metrics
+from pipeline.reduction.dimension_reduction_utils import get_component_limits, get_max_perplexity, get_max_neighbors
 import plotly.express as px
 import hashlib
 import json
@@ -13,19 +14,15 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-# streamlit run app.py
 
 MANUAL_KEYS = ("labels_manual", "metrics_manual")
 
-
 def cluster_display_name(label):
-    """Nazwa grupy do wyświetlania na wykresach i w filtrach."""
     label = int(label)
     return "Szum (-1)" if label == -1 else f"Grupa {label}"
 
 
 def compute_metrics(data_for_clustering, labels, data_labels):
-    """Zwraca (czy_metryki_dostępne, słownik_metryk). Etykieta -1 traktowana jest jako szum."""
     labels = np.asarray(labels)
     unique_labels = set(labels.tolist()) - {-1}
     available = 2 <= len(unique_labels) < len(labels)
@@ -42,7 +39,6 @@ def compute_metrics(data_for_clustering, labels, data_labels):
 
 
 def render_metrics(m, ref=None):
-    """Wyświetla metryki; jeśli podano ref, pokazuje różnicę względem wyników algorytmu."""
     def delta(key):
         if ref is None or key not in ref or key not in m:
             return None
@@ -64,17 +60,14 @@ def render_metrics(m, ref=None):
 
 
 def bump_editor_version():
-    """Zmiana wersji powoduje utworzenie nowych widgetów (czyści stan edytora tabeli i pól formularzy)."""
     st.session_state["editor_version"] = st.session_state.get("editor_version", 0) + 1
 
 
 def commit_manual_labels(new_labels, data_for_clustering, data_labels):
-    """Zapisuje skorygowane etykiety, przelicza metryki i odświeża aplikację."""
     original = np.asarray(st.session_state["labels"]).astype(int)
     new_labels = np.asarray(new_labels).astype(int)
 
     if np.array_equal(new_labels, original):
-        # Korekty cofnięte ręcznie do stanu z algorytmu
         st.session_state.pop("labels_manual", None)
         st.session_state.pop("metrics_manual", None)
     else:
@@ -119,7 +112,6 @@ if uploaded_file is not None:
     data = df[text_fields].fillna("").astype(str).agg(" ".join, axis=1).tolist()
     data_labels = df[label_field].astype(str).tolist() if label_field != "Brak etykiet" else None
 
-    # Czy zmieniła się konfiguracja danych (nazwa, pola, etykiety referencyjne i sama zawartość)
     config = {
         "file": uploaded_file.name,
         "text_fields": text_fields,
@@ -131,17 +123,14 @@ if uploaded_file is not None:
 
     if previous_hash != config_hash:
         st.session_state["config_hash"] = config_hash
-        # Usunięcie wyników poprzedniej analizy
         for key in ("embeddings", "model_name", "reduction", "reduction_method", "reduction_config",
                     "clustering_method", "clustering_config", "labels", "metrics", "metrics_available",
                     *MANUAL_KEYS):
             st.session_state.pop(key, None)
-        # Przejście dalej przy pierwszej konfiguracji, każdą kolejną trzeba zatwierdzić
         st.session_state["config_confirmed"] = previous_hash is None
 
     st.session_state["data"] = data
     st.session_state["data_labels"] = data_labels
-    # Informacje o danych potrzebne przy eksporcie wyników
     st.session_state["data_info"] = {
         "plik": uploaded_file.name,
         "pola_tekstowe": text_fields,
@@ -161,7 +150,6 @@ else:
     st.info("Czekam na wgranie pliku wejściowego...")
     st.stop()
 
-# Zatwierdzenie zmian w przypadku zmiany konfiguracji danych
 if not st.session_state.get("config_confirmed"):
     st.info("Konfiguracja danych uległa zmianie. Poprzednie wyniki zostały wyczyszczone.")
     if st.button("Zatwierdź dane i przejdź do kroku 2"):
@@ -199,17 +187,7 @@ else:
 st.sidebar.header("Krok 3: Redukcja wymiarowości")
 reduction_method = st.sidebar.selectbox("Wybierz metodę redukcji", ["umap", "pca", "tsne"])
 n_samples, n_features = current_embeddings.shape
-
-if reduction_method == "pca":
-    max_components = min(n_samples, n_features)
-    default_components = 5
-elif reduction_method == "tsne":
-    max_components = 3
-    default_components = 2
-else:
-    max_components = min(50, n_samples-2)
-    default_components = 5
-
+max_components, default_components = get_component_limits(reduction_method, n_samples, n_features)
 n_components = st.sidebar.slider("Liczba wymiarów (-n_components)", min_value=2, max_value=max_components, value=default_components, key=f"{reduction_method}_comp")
 
 neighbors = 15
@@ -218,20 +196,18 @@ perplexity = 30.0
 metric = "cosine"
 
 if reduction_method == "umap":
-    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=100, value=15)
+    neighbors = st.sidebar.number_input("Liczba sąsiadów (-n_neighbors)", min_value=2, max_value=get_max_neighbors(reduction_method, n_samples), value=min(15, get_max_neighbors(reduction_method, n_samples)))
     min_dist = st.sidebar.slider("Min. dystans (-min_dist)", min_value=0.0, max_value=1.0, value=0.1, step=0.05)
     metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="umap_metric")
 elif reduction_method == "tsne":
-    perplexity = st.sidebar.number_input("Perplexity", min_value=5.0, max_value=50.0, value=30.0, step=1.0)
+    max_perplexity = min(50.0, n_samples - 1)
+    perplexity = st.sidebar.number_input("Perplexity", min_value=5.0, max_value=get_max_perplexity(reduction_method, n_samples), value=min(30.0, get_max_perplexity(n_samples)), step=1.0)
     metric = st.sidebar.selectbox("Metryka odległości (-metric)", ["cosine", "euclidean", "manhattan"], key="tsne_metric")
 
 run_reduction = st.sidebar.button("Redukuj wymiary")
 
-# Aktualna konfiguracja redukcji
 current_reduction_config = (reduction_method, n_components, neighbors, min_dist, perplexity, metric)
-# Czy zmieniła się konfiguracja od ostatnio wykonanej redukcji
 config_reduction_changed = st.session_state.get("reduction") is not None and st.session_state.get("reduction_config") != current_reduction_config
-# Usunięcie wyników poprzedniej analizy
 if config_reduction_changed and not run_reduction:
     for key in ("reduction", "reduction_method", "reduction_config", "clustering_method", "clustering_config",
                 "labels", "metrics", "metrics_available", *MANUAL_KEYS):
@@ -282,11 +258,8 @@ elif clustering_method == "hdbscan":
 
 run_clustering = st.sidebar.button("Uruchom Grupowanie")
 
-# Aktualna konfiguracja grupowania
 current_clustering_config = (clustering_method, n_clusters, min_cluster_size, clustering_metric, linkage)
-# Czy zmieniła się konfiguracja od ostatnio wykonanego grupowania
 config_clustering_changed = st.session_state.get("labels") is not None and st.session_state.get("clustering_config") != current_clustering_config
-# Usunięcie wyników poprzedniej analizy
 if config_clustering_changed and not run_clustering:
     for key in ("clustering_method", "clustering_config", "labels", "metrics", "metrics_available", *MANUAL_KEYS):
         st.session_state.pop(key, None)
@@ -393,9 +366,8 @@ if st.session_state.get("clustering_config") == current_clustering_config and st
         )
         st.plotly_chart(fig_bar, use_container_width=True, key="bar_plot_main")
 
-    # ------------------------------------------------------------------
-    # Podgląd dokumentów i ręczna korekta
-    # ------------------------------------------------------------------
+
+
     st.markdown("---")
     st.subheader("Podgląd dokumentów i ręczna korekta")
 
@@ -471,9 +443,9 @@ if st.session_state.get("clustering_config") == current_clustering_config and st
                     updated[changed[changed].index.to_numpy()] = new_vals[changed].astype(int).to_numpy()
                     commit_manual_labels(updated, data_for_clustering, data_labels)
 
-    # ------------------------------------------------------------------
-    # Krok 5: Eksport wyników
-    # ------------------------------------------------------------------
+
+
+
     st.markdown("---")
     st.subheader("Krok 5: Eksport wyników")
 
@@ -497,7 +469,6 @@ if st.session_state.get("clustering_config") == current_clustering_config and st
         for i in range(reduction.shape[1]):
             df_export[f"wymiar_{i + 1}"] = reduction[:, i]
 
-    # Podsumowanie analizy: dane, parametry kolejnych etapów, metryki i liczebność grup
     red_method, red_n_components, red_neighbors, red_min_dist, red_perplexity, red_metric = st.session_state["reduction_config"]
     reduction_params = {"metoda": red_method, "liczba_wymiarow": int(red_n_components)}
     if red_method == "umap":
