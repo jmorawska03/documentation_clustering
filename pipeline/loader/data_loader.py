@@ -2,6 +2,7 @@ import json
 import pandas as pd
 from io import StringIO
 import os
+import csv
 
 
 def read_data(file):
@@ -23,9 +24,15 @@ def read_data(file):
 
     elif extension == ".txt":
         content = file.getvalue().decode("utf-8-sig")
+
         if not content.strip():
             raise ValueError("Plik nie zawiera rekordów.")
-        df = pd.read_csv(StringIO(content), sep=";", header=None, dtype=str)
+        rows = [
+            line.rsplit(";", 1)
+            for line in content.splitlines()
+            if line.strip()
+        ]
+        df = pd.DataFrame(rows, dtype=str)
         df.columns = [f"Kolumna {i + 1}" for i in range(len(df.columns))]
 
     else:
